@@ -37,105 +37,63 @@
     });
   }
 
-  function getCurrentPageTitle() {
-    const el = document.querySelector('.rm-title-display');
-    return el ? el.textContent.trim() : null;
-  }
-
-  // --- Topbar injection (runs once) ---
-
   function createButton(label, onClick) {
     const btn = document.createElement('button');
     btn.textContent = label;
     btn.style.cssText = `
       cursor: pointer;
-      padding: 2px 8px;
-      font-size: 12px;
+      padding: 2px 10px;
+      font-size: 13px;
       color: #5c7080;
       background: transparent;
-      border: none;
+      border: 1px solid #d8e1e8;
       border-radius: 3px;
       white-space: nowrap;
     `;
-    btn.addEventListener('mouseenter', () => btn.style.background = 'rgba(167,182,194,0.3)');
+    btn.addEventListener('mouseenter', () => btn.style.background = '#f5f8fa');
     btn.addEventListener('mouseleave', () => btn.style.background = 'transparent');
     btn.addEventListener('click', onClick);
     return btn;
   }
 
-  function buildTopbarContainer() {
-    const container = document.createElement('div');
-    container.id = PLUGIN_ID;
-    container.style.cssText = 'display: none; align-items: center; gap: 4px; margin-left: 8px;';
+  function refresh() {
+    // Remove existing buttons
+    const existing = document.getElementById(PLUGIN_ID);
+    if (existing) existing.remove();
 
-    // Separator
-    const sep = document.createElement('div');
-    sep.style.cssText = 'width: 1px; height: 16px; background: #d8e1e8; margin-right: 4px;';
-    container.appendChild(sep);
+    const titleEl = document.querySelector('.rm-title-display');
+    if (!titleEl) return;
 
-    container.appendChild(createButton('', () => {})); // prev placeholder
-    container.appendChild(createButton('', () => {})); // next placeholder
-
-    return container;
-  }
-
-  function injectIntoTopbar(container) {
-    const forwardBtn = document.querySelector('.rm-electron-nav-forward-btn');
-    if (!forwardBtn) return false;
-    forwardBtn.insertAdjacentElement('afterend', container);
-    return true;
-  }
-
-  function updateNav(container, date) {
-    const [, prevBtn, nextBtn] = container.children; // sep, prevBtn, nextBtn
+    const title = titleEl.textContent.trim();
+    const date = parseDailyNoteDate(title);
+    if (!date) return;
 
     const prevDate = new Date(date);
     prevDate.setDate(prevDate.getDate() - 1);
-    prevBtn.textContent = `← ${formatRoamDate(prevDate)}`;
-    prevBtn.onclick = () => navigateToDate(prevDate);
 
     const nextDate = new Date(date);
     nextDate.setDate(nextDate.getDate() + 1);
-    nextBtn.textContent = `${formatRoamDate(nextDate)} →`;
-    nextBtn.onclick = () => navigateToDate(nextDate);
 
-    container.style.display = 'flex';
+    const container = document.createElement('span');
+    container.id = PLUGIN_ID;
+    container.style.cssText = 'display: inline-flex; align-items: center; gap: 6px; margin-left: 16px; vertical-align: middle;';
+    container.appendChild(createButton(`← ${formatRoamDate(prevDate)}`, () => navigateToDate(prevDate)));
+    container.appendChild(createButton(`${formatRoamDate(nextDate)} →`, () => navigateToDate(nextDate)));
+
+    titleEl.insertAdjacentElement('afterend', container);
   }
 
-  // --- Main logic ---
-
-  let container = null;
-  let currentPage = null;
+  let currentTitle = null;
   let debounceTimer = null;
 
-  function tryMount() {
-    if (container) return true;
-    container = buildTopbarContainer();
-    const ok = injectIntoTopbar(container);
-    if (!ok) { container = null; }
-    return ok;
-  }
-
-  function refresh() {
-    if (!tryMount()) return; // retry every mutation until topbar is ready
-
-    const title = getCurrentPageTitle();
-    if (title === currentPage) return;
-    currentPage = title;
-
-    const date = title ? parseDailyNoteDate(title) : null;
-    if (date) {
-      updateNav(container, date);
-    } else {
-      container.style.display = 'none';
-    }
-  }
-
-  const observer = new MutationObserver(() => {
+  new MutationObserver(() => {
+    const titleEl = document.querySelector('.rm-title-display');
+    const title = titleEl ? titleEl.textContent.trim() : null;
+    if (title === currentTitle) return;
+    currentTitle = title;
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(refresh, 150);
-  });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
 
-  observer.observe(document.body, { childList: true, subtree: true });
   refresh();
 })();
