@@ -42,77 +42,100 @@
     return el ? el.textContent.trim() : null;
   }
 
-  function removeExistingNav() {
-    const existing = document.getElementById(PLUGIN_ID);
-    if (existing) existing.remove();
-  }
+  // --- Topbar injection (runs once) ---
 
   function createButton(label, onClick) {
     const btn = document.createElement('button');
     btn.textContent = label;
     btn.style.cssText = `
       cursor: pointer;
-      padding: 2px 10px;
-      font-size: 13px;
+      padding: 2px 8px;
+      font-size: 12px;
       color: #5c7080;
       background: transparent;
-      border: 1px solid #d8e1e8;
+      border: none;
       border-radius: 3px;
-      line-height: 1.6;
+      white-space: nowrap;
     `;
-    btn.addEventListener('mouseenter', () => btn.style.background = '#f5f8fa');
+    btn.addEventListener('mouseenter', () => btn.style.background = 'rgba(167,182,194,0.3)');
     btn.addEventListener('mouseleave', () => btn.style.background = 'transparent');
     btn.addEventListener('click', onClick);
     return btn;
   }
 
-  function injectDayNav() {
-    removeExistingNav();
-
-    const title = getCurrentPageTitle();
-    if (!title) return;
-
-    const date = parseDailyNoteDate(title);
-    if (!date) return;
-
+  function buildTopbarContainer() {
     const container = document.createElement('div');
     container.id = PLUGIN_ID;
-    container.style.cssText = 'display: flex; align-items: center; gap: 6px; padding: 6px 0 4px 2px;';
+    container.style.cssText = 'display: none; align-items: center; gap: 4px; margin-left: 8px;';
+
+    // Separator
+    const sep = document.createElement('div');
+    sep.style.cssText = 'width: 1px; height: 16px; background: #d8e1e8; margin-right: 4px;';
+    container.appendChild(sep);
+
+    container.appendChild(createButton('', () => {})); // prev placeholder
+    container.appendChild(createButton('', () => {})); // next placeholder
+
+    return container;
+  }
+
+  function injectIntoTopbar(container) {
+    const forwardBtn = document.querySelector('.rm-electron-nav-forward-btn');
+    if (!forwardBtn) return false;
+    forwardBtn.insertAdjacentElement('afterend', container);
+    return true;
+  }
+
+  function updateNav(container, date) {
+    const [, prevBtn, nextBtn] = container.children; // sep, prevBtn, nextBtn
 
     const prevDate = new Date(date);
     prevDate.setDate(prevDate.getDate() - 1);
+    prevBtn.textContent = `← ${formatRoamDate(prevDate)}`;
+    prevBtn.onclick = () => navigateToDate(prevDate);
 
     const nextDate = new Date(date);
     nextDate.setDate(nextDate.getDate() + 1);
+    nextBtn.textContent = `${formatRoamDate(nextDate)} →`;
+    nextBtn.onclick = () => navigateToDate(nextDate);
 
-    container.appendChild(createButton(`← ${formatRoamDate(prevDate)}`, () => navigateToDate(prevDate)));
-    container.appendChild(createButton(`${formatRoamDate(nextDate)} →`, () => navigateToDate(nextDate)));
-
-    // Find the block-level parent of the title element to insert below it
-    const titleEl = document.querySelector('.rm-title-display');
-    if (!titleEl) return;
-
-    let blockParent = titleEl.parentElement;
-    while (blockParent && getComputedStyle(blockParent).display.includes('inline')) {
-      blockParent = blockParent.parentElement;
-    }
-    if (!blockParent) return;
-
-    blockParent.insertAdjacentElement('afterend', container);
+    container.style.display = 'flex';
   }
 
+  // --- Main logic ---
+
+  let container = null;
   let currentPage = null;
   let debounceTimer = null;
 
-  const observer = new MutationObserver(() => {
+  function tryMount() {
+    if (container) return true;
+    container = buildTopbarContainer();
+    const ok = injectIntoTopbar(container);
+    if (!ok) { container = null; }
+    return ok;
+  }
+
+  function refresh() {
+    if (!tryMount()) return; // retry every mutation until topbar is ready
+
     const title = getCurrentPageTitle();
-    if (title !== currentPage) {
-      currentPage = title;
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(injectDayNav, 150);
+    if (title === currentPage) return;
+    currentPage = title;
+
+    const date = title ? parseDailyNoteDate(title) : null;
+    if (date) {
+      updateNav(container, date);
+    } else {
+      container.style.display = 'none';
     }
+  }
+
+  const observer = new MutationObserver(() => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(refresh, 150);
   });
 
   observer.observe(document.body, { childList: true, subtree: true });
-  injectDayNav();
+  refresh();
 })();
